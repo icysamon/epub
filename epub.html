@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EPUB・PDF編集ツール</title>
+<style>
+:root{
+  /* layout: icysamon.com と同じ構成。左に固定のパネル列(20rem)、右に本のカード列。
+     面は薄いスレートの塗りだけで区切り、強調はピンクの小見出しに限る */
+  --bg:#ffffff;
+  --panel:rgba(100,116,139,.05);
+  --panel-2:rgba(100,116,139,.1);
+  --band:rgba(250,250,251,.95);
+  --ctl:#f3f4f6;
+  --field:#ffffff;
+  --field-line:#e5e7eb;
+  --text:#111827;
+  --text-2:#4b5563;
+  --muted:#6b7280;
+  --line:#e5e7eb;
+  --accent:#db2777;
+  --on-accent:#ffffff;
+  --danger:#b91c1c;
+  --font:ui-sans-serif,system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;
+  --r-sm:.25rem;
+  --r-md:.375rem;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#242327;
+    --panel:rgba(255,255,255,.05);
+    --panel-2:rgba(255,255,255,.1);
+    --band:rgba(47,46,50,.95);
+    --ctl:#1a191c;
+    --field:#1a191c;
+    --field-line:transparent;
+    --text:#f9fafb;
+    --text-2:#d1d5db;
+    --muted:#9ca3af;
+    --line:rgba(255,255,255,.2);
+    --accent:#f472b6;
+    --on-accent:#242327;
+    --danger:#fca5a5;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#242327;
+  --panel:rgba(255,255,255,.05);
+  --panel-2:rgba(255,255,255,.1);
+  --band:rgba(47,46,50,.95);
+  --ctl:#1a191c;
+  --field:#1a191c;
+  --field-line:transparent;
+  --text:#f9fafb;
+  --text-2:#d1d5db;
+  --muted:#9ca3af;
+  --line:rgba(255,255,255,.2);
+  --accent:#f472b6;
+  --on-accent:#242327;
+  --danger:#fca5a5;
+  color-scheme:dark;
+}
+
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+html,body{margin:0;background:var(--bg)}
+body{
+  min-height:100dvh;display:flex;flex-direction:column;
+  font-family:var(--font);color:var(--text);line-height:1.5;
+}
+h1,h2,p{margin:0}
+h2{font-size:1.125rem;font-weight:700;text-wrap:balance}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* header */
+.top{position:sticky;top:0;z-index:10;background:var(--bg)}
+.top-in{
+  margin:0 auto;max-width:80rem;height:4rem;padding:0 1rem;
+  display:flex;align-items:center;justify-content:space-between;gap:1rem;
+}
+.brand{min-width:0;font-size:1rem;font-weight:700;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-actions{display:flex;align-items:center;gap:.75rem;flex:none}
+#dirtyCount{font-size:.8125rem;color:var(--muted);white-space:nowrap}
+
+/* language menu (same pattern as icysamon.com) */
+.ic{width:1rem;height:1rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.lang{position:relative}
+.lang summary{list-style:none}
+.lang summary::-webkit-details-marker{display:none}
+.lang .chev{stroke-width:2;transition:transform .15s}
+.lang[open] .chev{transform:rotate(180deg)}
+.lang-menu{
+  position:absolute;right:0;top:calc(100% + .5rem);z-index:20;width:9rem;padding:.25rem;
+  display:flex;flex-direction:column;border-radius:var(--r-sm);background:var(--ctl);
+  box-shadow:0 10px 15px -3px rgba(0,0,0,.12),0 4px 6px -4px rgba(0,0,0,.12);
+}
+.lang-menu button{
+  display:flex;align-items:center;justify-content:space-between;gap:.5rem;width:100%;
+  padding:.5rem .75rem;border:0;border-radius:var(--r-sm);background:none;
+  color:var(--text-2);font-size:.875rem;line-height:1.25rem;text-align:left;cursor:pointer;
+}
+.lang-menu button:hover{background:var(--bg);color:var(--text)}
+.lang-menu button[aria-current="true"]{color:var(--text);font-weight:500}
+.lang-menu .tick{stroke-width:2;visibility:hidden}
+.lang-menu button[aria-current="true"] .tick{visibility:visible}
+@media (max-width:479px){
+  /* 狭い画面では地球アイコンだけにして、ツール名が切れないようにする */
+  .lang-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .lang .chev{display:none}
+  .top-actions{gap:.5rem}
+}
+
+/* layout */
+main{
+  width:90%;max-width:42rem;margin:1rem auto;
+  display:flex;flex-direction:column;gap:1rem;
+}
+aside{display:flex;flex-direction:column;gap:1rem;width:100%}
+.col{display:flex;flex-direction:column;gap:1rem;width:100%;min-width:0}
+#list{display:flex;flex-direction:column;gap:1rem}
+@media (min-width:768px){
+  .top-in{padding:0 1.5rem}
+  main{max-width:64rem;flex-direction:row;align-items:flex-start;gap:2rem}
+  aside{width:20rem;flex:none;position:sticky;top:5rem}
+}
+@media (max-width:479px){#dirtyCount{display:none}}
+
+/* surfaces */
+.panel{
+  background:var(--panel);border-radius:var(--r-md);padding:1.25rem;
+  display:flex;flex-direction:column;gap:.75rem;
+}
+.panel p{font-size:.875rem;color:var(--text-2)}
+.eyebrow{
+  font-size:.75rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--accent);
+}
+.drop.over{background:var(--panel-2)}
+.group{display:flex;flex-direction:column;gap:.625rem}
+.group + .group{border-top:1px solid var(--line);padding-top:.875rem;margin-top:.125rem}
+.sel-line{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.875rem;color:var(--text-2)}
+.inline{display:flex;gap:.5rem;align-items:flex-end}
+.inline > .f{flex:1;min-width:0}
+.check{display:flex;align-items:center;gap:.5rem;font-size:.875rem;color:var(--text-2);cursor:pointer}
+input[type="checkbox"],input[type="radio"]{width:1.125rem;height:1.125rem;margin:0;accent-color:var(--accent);flex:none}
+.opt{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:.375rem}
+.opt legend{padding:0;margin-bottom:.25rem;font-size:.75rem;font-weight:500;color:var(--muted)}
+
+/* controls */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:.375rem;
+  background:var(--ctl);color:var(--text-2);
+  font-size:.875rem;font-weight:500;line-height:1.25;white-space:nowrap;
+  padding:.625rem .75rem;border:0;border-radius:var(--r-sm);cursor:pointer;
+  transition:color .15s,opacity .15s;
+}
+.btn:hover{color:var(--text)}
+.btn.primary{background:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{color:var(--on-accent);opacity:.88}
+.btn.text{background:none;padding:.25rem 0;color:var(--muted);text-decoration:underline;text-underline-offset:.2em}
+.btn:disabled{opacity:.45;cursor:default}
+.f{display:flex;flex-direction:column;gap:.25rem}
+.f label{font-size:.75rem;font-weight:500;color:var(--muted)}
+.f input{
+  width:100%;min-width:0;font-size:1rem;padding:.5rem .625rem;
+  border:0;border-radius:var(--r-sm);
+  background:var(--field);box-shadow:inset 0 0 0 1px var(--field-line);color:var(--text);
+}
+.f input::placeholder{color:var(--muted);opacity:.7}
+.f input[aria-invalid="true"]{box-shadow:inset 0 0 0 2px var(--danger)}
+.hint{font-size:.75rem;color:var(--muted)}
+
+/* book card */
+.book{
+  background:var(--panel);border-radius:var(--r-md);padding:1rem;
+  display:flex;flex-direction:column;gap:.75rem;
+}
+.book-top{display:flex;align-items:center;gap:.625rem;min-width:0}
+.book-top .meta{flex:1;min-width:0;display:flex;flex-direction:column}
+.fname{font-size:.8125rem;color:var(--muted);overflow-wrap:anywhere}
+.pill{
+  display:none;flex:none;font-size:.6875rem;font-weight:700;
+  padding:.125rem .5rem;border-radius:999px;
+  color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);
+}
+.book.dirty .pill{display:inline-flex}
+.book:not(.dirty) [data-act="reset"]{display:none}
+.icon{
+  flex:none;width:2.25rem;height:2.25rem;padding:0;border:0;border-radius:var(--r-sm);
+  background:var(--ctl);color:var(--text-2);cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;
+}
+.icon svg{width:1rem;height:1rem;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round}
+.book-body{display:flex;gap:1rem;align-items:flex-start}
+.cover{flex:none;width:6rem}
+.cover-btn{
+  display:block;position:relative;aspect-ratio:2/3;overflow:hidden;
+  border-radius:var(--r-md);background:var(--panel-2);cursor:pointer;
+}
+.cover-btn img{display:block;width:100%;height:100%;object-fit:cover}
+.cover-none{
+  position:absolute;inset:0 0 1.75rem 0;display:flex;align-items:center;justify-content:center;
+  font-size:.75rem;color:var(--muted);
+}
+.cover-cap{
+  position:absolute;inset:auto 0 0 0;padding:.375rem .25rem;text-align:center;
+  font-size:.75rem;font-weight:500;background:var(--band);color:var(--text);
+}
+.cover input:focus-visible + .cover-btn{outline:2px solid var(--accent);outline-offset:2px}
+.fields{flex:1;min-width:0;display:flex;flex-direction:column;gap:.625rem}
+.row{display:flex;gap:.625rem}
+.row .grow{flex:1;min-width:0}
+.row .num{width:4.5rem;flex:none}
+.acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem}
+.err{font-size:.875rem;color:var(--danger)}
+@media (min-width:640px){
+  .book{padding:1.25rem}
+  .cover{width:8rem}
+}
+
+/* empty state */
+.empty{align-items:flex-start}
+.empty ol{margin:0;padding-left:1.25rem;font-size:.875rem;color:var(--text-2);display:flex;flex-direction:column;gap:.25rem}
+
+/* footer + toast */
+footer{
+  width:90%;max-width:50rem;margin:auto auto 1rem;padding-top:1rem;
+  border-top:1px solid var(--line);text-align:center;font-size:.75rem;color:var(--muted);
+}
+main + footer{margin-top:auto}
+#toast{
+  position:fixed;left:50%;bottom:1.25rem;z-index:20;transform:translate(-50%,1rem);
+  max-width:min(90vw,28rem);padding:.625rem .875rem;border-radius:var(--r-md);
+  background:var(--text);color:var(--bg);font-size:.875rem;font-weight:500;text-align:center;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;
+}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#toast.bad{background:var(--danger);color:var(--bg)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <h1 class="brand" data-i18n="brand">EPUB・PDF編集ツール</h1>
+    <div class="top-actions">
+      <details class="lang" id="langMenu">
+        <summary class="btn">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18m0 18a9 9 0 1 1 0-18m0 18c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m-8.716 6h17.432M3.284 15h17.432"/></svg>
+          <span class="vh" data-i18n="language">言語</span>
+          <span class="lang-label" id="langLabel">日本語</span>
+          <svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 9-7 7-7-7"/></svg>
+        </summary>
+        <div class="lang-menu">
+          <button type="button" data-lang="ja" lang="ja" aria-current="true">日本語<svg class="ic tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg></button>
+          <button type="button" data-lang="en" lang="en" aria-current="false">English<svg class="ic tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg></button>
+        </div>
+      </details>
+      <span id="dirtyCount"></span>
+      <button type="button" class="btn primary" id="saveAll" disabled>保存</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <aside>
+    <section class="panel drop" id="drop">
+      <p class="eyebrow">Files</p>
+      <h2 data-i18n="addTitle">EPUB・PDFを追加</h2>
+      <p data-i18n="addBody">複数のファイルをまとめて選べます。パソコンではここにドラッグしても追加できます。</p>
+      <input type="file" id="fileInput" class="vh" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple>
+      <label for="fileInput" class="btn primary" data-i18n="chooseFiles">ファイルを選ぶ</label>
+    </section>
+
+    <section class="panel" id="bulk">
+      <p class="eyebrow">Batch</p>
+      <h2 data-i18n="batchTitle">まとめて設定</h2>
+      <div class="sel-line">
+        <span id="selCount">0冊を選択中</span>
+        <button type="button" class="btn text" id="selToggle">すべて選択</button>
+      </div>
+
+      <div class="group">
+        <div class="inline">
+          <div class="f">
+            <label for="bulkAuthor" data-i18n="author">作者</label>
+            <input id="bulkAuthor" type="text" autocomplete="off" placeholder="作者名" data-i18n-ph="authorPh">
+          </div>
+          <button type="button" class="btn" id="applyAuthor" data-bulk disabled data-i18n="apply">設定</button>
+        </div>
+        <p class="hint" data-i18n="authorHint">複数の作者は「、」か「&amp;」で区切ります。</p>
+      </div>
+
+      <div class="group">
+        <div class="inline">
+          <div class="f">
+            <label for="bulkSeries" data-i18n="seriesName">シリーズ名</label>
+            <input id="bulkSeries" type="text" autocomplete="off" placeholder="シリーズ名" data-i18n-ph="seriesPh">
+          </div>
+          <button type="button" class="btn" id="applySeries" data-bulk disabled data-i18n="apply">設定</button>
+        </div>
+        <p class="hint" id="pdfSeriesHint" hidden data-i18n="pdfSeriesHint">PDFのシリーズはCalibreなど一部のアプリだけが読み取ります。</p>
+        <label class="check" for="bulkNumber">
+          <input type="checkbox" id="bulkNumber" checked>
+          <span data-i18n="numberInOrder">並び順に巻番号を振る</span>
+        </label>
+        <div class="row">
+          <div class="f num">
+            <label for="bulkStart" data-i18n="startAt">開始の巻</label>
+            <input id="bulkStart" type="text" inputmode="decimal" value="1" autocomplete="off">
+          </div>
+        </div>
+        <button type="button" class="btn text" id="clearSeries" data-bulk disabled style="align-self:flex-start" data-i18n="clearSeries">選択した本のシリーズを外す</button>
+      </div>
+
+      <div class="group">
+        <label class="check" for="rename">
+          <input type="checkbox" id="rename">
+          <span data-i18n="renameFiles">保存するファイル名をタイトルにする</span>
+        </label>
+      </div>
+    </section>
+  </aside>
+
+  <div class="col">
+    <section class="panel empty" id="empty">
+      <p class="eyebrow">How to</p>
+      <h2 data-i18n="emptyTitle">まだ本がありません</h2>
+      <ol>
+        <li data-i18n="step1">EPUBかPDFのファイルを追加する</li>
+        <li data-i18n="step2">タイトル・作者・表紙・シリーズを直す</li>
+        <li data-i18n="step3">右上の「保存」で編集済みのファイルを受け取る</li>
+      </ol>
+    </section>
+    <div id="list"></div>
+  </div>
+</main>
+
+<footer data-i18n="footer">ファイルはこのページの中だけで処理します。どこにも送信しません。</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+
+const OPF_NS = 'http://www.idpf.org/2007/opf';
+const DC_NS = 'http://purl.org/dc/elements/1.1/';
+const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+const XMP_NS = 'http://ns.adobe.com/xap/1.0/';
+const CAL_NS = 'http://calibre-ebook.com/xmp-namespace';
+const CALSI_NS = 'http://calibre-ebook.com/xmp-namespace-series-index';
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+const PDFLIB_URL = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/legacy/build/pdf.min.mjs';
+const PDFJS_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/legacy/build/pdf.worker.min.mjs';
+const $ = s => document.querySelector(s);
+const books = [];
+let seq = 0;
+let busy = false;
+
+/* ---------- 言語 / language ---------- */
+
+const I18N = {
+  ja: {
+    brand: 'EPUB・PDF編集ツール',
+    language: '言語',
+    addTitle: 'EPUB・PDFを追加',
+    addBody: '複数のファイルをまとめて選べます。パソコンではここにドラッグしても追加できます。',
+    chooseFiles: 'ファイルを選ぶ',
+    batchTitle: 'まとめて設定',
+    author: '作者',
+    authorPh: '作者名',
+    apply: '設定',
+    authorHint: '複数の作者は「、」か「&」で区切ります。',
+    seriesName: 'シリーズ名',
+    seriesPh: 'シリーズ名',
+    pdfSeriesHint: 'PDFのシリーズはCalibreなど一部のアプリだけが読み取ります。',
+    numberInOrder: '並び順に巻番号を振る',
+    startAt: '開始の巻',
+    clearSeries: '選択した本のシリーズを外す',
+    renameFiles: '保存するファイル名をタイトルにする',
+    emptyTitle: 'まだ本がありません',
+    step1: 'EPUBかPDFのファイルを追加する',
+    step2: 'タイトル・作者・表紙・シリーズを直す',
+    step3: '右上の「保存」で編集済みのファイルを受け取る',
+    footer: 'ファイルはこのページの中だけで処理します。どこにも送信しません。',
+    save: '保存',
+    saveAll: n => `${n}冊を保存`,
+    selected: n => `${n}冊を選択中`,
+    selectAll: 'すべて選択',
+    clearSelection: '選択を解除',
+    editedCount: n => `${n}冊に変更あり`,
+    includeInBatch: 'まとめて設定の対象にする',
+    pages: n => `${n}ページ`,
+    edited: '変更あり',
+    remove: 'リストから外す',
+    currentCover: '現在の表紙',
+    noCover: '表紙なし',
+    changeCover: '表紙を変更',
+    addCover: '表紙を追加',
+    title: 'タイトル',
+    series: 'シリーズ',
+    volume: '巻',
+    coverPlacement: '新しい表紙の入れ方',
+    replaceFirst: '1ページ目と入れ替える',
+    insertFirst: '先頭に追加する',
+    revert: '元に戻す',
+    saveBook: 'この本を保存',
+    loading: (i, n) => `読み込み中… ${i}/${n}`,
+    added: n => `${n}冊を追加しました`,
+    skipped: n => `（EPUB・PDF以外の${n}件は除外）`,
+    pickFiles: 'EPUBかPDFのファイルを選んでください',
+    making: kind => `${kind}を作成中…`,
+    makingN: (i, n) => `ファイルを作成中… ${i}/${n}`,
+    zipping: 'ZIPにまとめています…',
+    saved: '保存しました',
+    savedZip: n => `${n}冊をZIPで保存しました`,
+    declined: '保存をキャンセルしました',
+    rateLimited: '保存の確認がまだ開いています。少し待ってからもう一度押してください',
+    tooLarge: 'ファイルが大きすぎて保存できません。1冊ずつ保存してください',
+    saveFailed: '保存できませんでした。もう一度お試しください',
+    needAuthor: '作者名を入力してください',
+    authorSet: n => `${n}冊の作者を設定しました`,
+    needSeries: 'シリーズ名を入力してください',
+    seriesSet: (n, s) => `${n}冊を「${s}」にまとめました`,
+    seriesCleared: n => `${n}冊のシリーズを外しました`,
+    libMissing: '必要な部品を読み込めませんでした。ページを開き直してください',
+    coverFailed: '表紙を設定できませんでした',
+    epubNoContainer: 'EPUBの構成ファイルが見つかりません',
+    epubNoOpf: '書誌情報が見つかりません',
+    epubBadXml: '書誌情報を読み取れませんでした',
+    epubUnreadable: 'EPUBとして読み込めませんでした',
+    pdfUnreadable: 'PDFとして読み込めませんでした',
+    pdfPassword: 'パスワードのかかったPDFは編集できません',
+    pdfLocked: '編集制限のかかったPDFは編集できません',
+    pdfSaveRead: name => `「${name}」を読み込めず、保存できませんでした`,
+    pdfLib: 'PDFを扱う部品を読み込めませんでした。インターネットにつながった状態で、もう一度お試しください',
+    imgUnreadable: 'この画像は読み込めません。JPEGかPNGを選んでください',
+    imgConvert: '画像を変換できませんでした',
+    coverNoManifest: 'この本には表紙を追加できません',
+  },
+  en: {
+    brand: 'EPUB & PDF Editor',
+    language: 'Language',
+    addTitle: 'Add EPUB or PDF files',
+    addBody: 'You can choose several files at once. On a computer, you can also drag them here.',
+    chooseFiles: 'Choose files',
+    batchTitle: 'Batch edit',
+    author: 'Author',
+    authorPh: 'Author name',
+    apply: 'Apply',
+    authorHint: 'Separate multiple authors with “&” or “、”.',
+    seriesName: 'Series',
+    seriesPh: 'Series name',
+    pdfSeriesHint: 'In PDFs, only some apps, such as Calibre, read the series.',
+    numberInOrder: 'Number books in list order',
+    startAt: 'Start at',
+    clearSeries: 'Remove series from selected books',
+    renameFiles: 'Name saved files after their titles',
+    emptyTitle: 'No books yet',
+    step1: 'Add EPUB or PDF files',
+    step2: 'Fix the title, author, cover and series',
+    step3: 'Select Save at the top right to get the edited files',
+    footer: 'Your files are processed on this page and never sent anywhere.',
+    save: 'Save',
+    saveAll: n => `Save all (${n})`,
+    selected: n => `${n} selected`,
+    selectAll: 'Select all',
+    clearSelection: 'Clear selection',
+    editedCount: n => `${n} edited`,
+    includeInBatch: 'Include in batch edit',
+    pages: n => (n === 1 ? '1 page' : `${n} pages`),
+    edited: 'Edited',
+    remove: 'Remove from list',
+    currentCover: 'Current cover',
+    noCover: 'No cover',
+    changeCover: 'Change cover',
+    addCover: 'Add cover',
+    title: 'Title',
+    series: 'Series',
+    volume: 'No.',
+    coverPlacement: 'Where to put the new cover',
+    replaceFirst: 'Replace page 1',
+    insertFirst: 'Add before page 1',
+    revert: 'Revert',
+    saveBook: 'Save this book',
+    loading: (i, n) => `Loading… ${i}/${n}`,
+    added: n => (n === 1 ? 'Added 1 book' : `Added ${n} books`),
+    skipped: n => (n === 1 ? ' (skipped 1 file that isn’t EPUB or PDF)' : ` (skipped ${n} files that aren’t EPUB or PDF)`),
+    pickFiles: 'Choose EPUB or PDF files.',
+    making: kind => `Creating ${kind}…`,
+    makingN: (i, n) => `Creating files… ${i}/${n}`,
+    zipping: 'Packing into a ZIP…',
+    saved: 'Saved',
+    savedZip: n => `Saved ${n} books as a ZIP`,
+    declined: 'Save canceled',
+    rateLimited: 'A save prompt is still open. Wait a moment, then try again.',
+    tooLarge: 'This file is too large to save. Save books one at a time.',
+    saveFailed: 'Couldn’t save. Please try again.',
+    needAuthor: 'Enter an author name.',
+    authorSet: n => (n === 1 ? 'Set the author of 1 book' : `Set the author of ${n} books`),
+    needSeries: 'Enter a series name.',
+    seriesSet: (n, s) => (n === 1 ? `Added 1 book to “${s}”` : `Added ${n} books to “${s}”`),
+    seriesCleared: n => (n === 1 ? 'Removed the series from 1 book' : `Removed the series from ${n} books`),
+    libMissing: 'A required component didn’t load. Reload the page.',
+    coverFailed: 'Couldn’t set the cover.',
+    epubNoContainer: 'This EPUB is missing its container file.',
+    epubNoOpf: 'This EPUB is missing its book information.',
+    epubBadXml: 'Couldn’t read the book information.',
+    epubUnreadable: 'Couldn’t open this file as an EPUB.',
+    pdfUnreadable: 'Couldn’t open this file as a PDF.',
+    pdfPassword: 'Password-protected PDFs can’t be edited.',
+    pdfLocked: 'PDFs with editing restrictions can’t be edited.',
+    pdfSaveRead: name => `Couldn’t read “${name}”, so it wasn’t saved.`,
+    pdfLib: 'The PDF component didn’t load. Check your internet connection and try again.',
+    imgUnreadable: 'Can’t read this image. Choose a JPEG or PNG.',
+    imgConvert: 'Couldn’t convert the image.',
+    coverNoManifest: 'A cover can’t be added to this book.',
+  },
+};
+const LANG_KEY = 'epub-pdf-editor:lang';
+const LANG_NAMES = { ja: '日本語', en: 'English' };
+
+// 保存した選択 → ブラウザの言語（日本語以外は英語）の順で決める
+let lang = (() => {
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    if (I18N[saved]) return saved;
+  } catch (err) { /* 保存できない環境では毎回ブラウザの言語に従う */ }
+  const nav = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+  return /^ja\b/i.test(nav) ? 'ja' : 'en';
+})();
+
+function tr(key, ...args) {
+  const v = I18N[lang][key] ?? I18N.ja[key] ?? key;
+  return typeof v === 'function' ? v(...args) : v;
+}
+
+// エラーは翻訳キーで持ち、表示するときに今の言語で文章にする
+class E extends Error {
+  constructor(key, ...args) {
+    super(key);
+    this.key = key;
+    this.args = args;
+  }
+}
+const errText = (err, fallback) => (err instanceof E ? tr(err.key, ...err.args) : tr(fallback));
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let toastTimer;
+function say(text, bad) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.classList.toggle('bad', !!bad);
+  el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), bad ? 6000 : 3500);
+}
+
+/* ---------- EPUB を読む ---------- */
+
+function parseXml(text) {
+  const d = new DOMParser().parseFromString(text.replace(/^﻿/, ''), 'application/xml');
+  if (d.getElementsByTagName('parsererror').length) throw new E('epubBadXml');
+  return d;
+}
+const kids = (el, name) => el ? [...el.children].filter(c => c.localName === name) : [];
+const section = (doc, name) => [...doc.documentElement.children].find(c => c.localName === name) || null;
+
+function resolvePath(base, rel) {
+  let dec;
+  try { dec = decodeURIComponent(rel); } catch (e) { dec = rel; }
+  dec = dec.split('#')[0];
+  const out = [];
+  for (const p of (base + dec).split('/')) {
+    if (p === '..') out.pop();
+    else if (p !== '.' && p !== '') out.push(p);
+  }
+  return out.join('/');
+}
+function findKey(zip, path) {
+  if (zip.files[path]) return path;
+  const l = path.toLowerCase();
+  return Object.keys(zip.files).find(n => n.toLowerCase() === l) || null;
+}
+
+function readMeta(doc) {
+  const md = section(doc, 'metadata');
+  if (!md) throw new E('epubNoOpf');
+  const metas = kids(md, 'meta');
+  const title = ((kids(md, 'title')[0] || {}).textContent || '').trim();
+  const author = kids(md, 'creator').map(c => c.textContent.trim()).filter(Boolean).join('、');
+  let series = '', index = '';
+  for (const m of metas) {
+    if (m.getAttribute('property') !== 'belongs-to-collection') continue;
+    const id = m.getAttribute('id');
+    const refs = id ? metas.filter(r => r.getAttribute('refines') === '#' + id) : [];
+    const type = refs.find(r => r.getAttribute('property') === 'collection-type');
+    if (type && type.textContent.trim() !== 'series') continue;
+    series = m.textContent.trim();
+    const pos = refs.find(r => r.getAttribute('property') === 'group-position');
+    index = pos ? pos.textContent.trim() : '';
+    break;
+  }
+  const cs = metas.find(m => m.getAttribute('name') === 'calibre:series');
+  const ci = metas.find(m => m.getAttribute('name') === 'calibre:series_index');
+  if (!series && cs) series = (cs.getAttribute('content') || '').trim();
+  if (!index && ci) index = (ci.getAttribute('content') || '').trim();
+  if (index !== '' && !isNaN(+index)) index = String(+index);
+  if (!series) index = '';
+  return { title, author, series, index };
+}
+
+function findCover(doc) {
+  const md = section(doc, 'metadata');
+  const items = kids(section(doc, 'manifest'), 'item');
+  const isImg = i => /^image\//i.test(i.getAttribute('media-type') || '');
+  let it = items.find(i => (i.getAttribute('properties') || '').split(/\s+/).includes('cover-image'));
+  if (!it) {
+    const m = kids(md, 'meta').find(m => m.getAttribute('name') === 'cover');
+    if (m) it = items.find(i => i.getAttribute('id') === m.getAttribute('content'));
+  }
+  if (it && !isImg(it)) it = null;
+  if (!it) it = items.find(i => isImg(i) && /cover/i.test((i.getAttribute('id') || '') + ' ' + (i.getAttribute('href') || '')));
+  if (!it) return null;
+  return { el: it, href: it.getAttribute('href') || '', type: (it.getAttribute('media-type') || '').toLowerCase() };
+}
+
+async function loadEpub(b) {
+  const zip = await JSZip.loadAsync(b.file);
+  const ce = zip.file('META-INF/container.xml');
+  if (!ce) throw new E('epubNoContainer');
+  const cd = parseXml(await ce.async('string'));
+  const rf = cd.getElementsByTagNameNS('*', 'rootfile')[0];
+  const opfPath = rf && rf.getAttribute('full-path');
+  const oe = opfPath && zip.file(opfPath);
+  if (!oe) throw new E('epubNoOpf');
+  b.opfPath = opfPath;
+  b.opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+  b.opfText = await oe.async('string');
+  const doc = parseXml(b.opfText);
+  b.version = doc.documentElement.getAttribute('version') || '';
+  b.v3 = /^3/.test(b.version);
+  b.orig = readMeta(doc);
+  b.cur = { ...b.orig };
+  const ci = findCover(doc);
+  if (ci) {
+    const key = findKey(zip, resolvePath(b.opfDir, ci.href));
+    if (key) b.coverUrl = URL.createObjectURL(new Blob([await zip.file(key).async('uint8array')], { type: ci.type }));
+  }
+}
+
+/* ---------- PDF の部品（PDFを追加したときだけ読み込む） ---------- */
+
+let pdfLibP = null, pdfJsP = null;
+
+function loadPdfLib() {
+  if (!pdfLibP) {
+    pdfLibP = new Promise((res, rej) => {
+      if (window.PDFLib) { res(window.PDFLib); return; }
+      const s = document.createElement('script');
+      s.src = PDFLIB_URL;
+      s.onload = () => (window.PDFLib ? res(window.PDFLib) : rej(new E('pdfLib')));
+      s.onerror = () => { s.remove(); rej(new E('pdfLib')); };
+      document.head.appendChild(s);
+    }).catch(err => { pdfLibP = null; throw err; });
+  }
+  return pdfLibP;
+}
+
+function loadPdfJs() {
+  if (!pdfJsP) {
+    pdfJsP = import(PDFJS_URL).then(m => {
+      m.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+      return m;
+    }).catch(() => { pdfJsP = null; throw new E('pdfLib'); });
+  }
+  return pdfJsP;
+}
+
+/* ---------- PDF を読む ---------- */
+
+function parseXmp(raw) {
+  if (typeof raw !== 'string') return null;
+  const a = raw.indexOf('<'), z = raw.lastIndexOf('>');
+  if (a < 0 || z < a) return null;
+  const d = new DOMParser().parseFromString(raw.slice(a, z + 1), 'application/xml');
+  if (d.getElementsByTagName('parsererror').length || !d.getElementsByTagNameNS(RDF_NS, 'RDF')[0]) return null;
+  return d;
+}
+
+function readXmpMeta(raw) {
+  const out = { title: '', authors: [], series: '', index: '' };
+  const d = parseXmp(raw);
+  if (!d) return out;
+  const t = d.getElementsByTagNameNS(DC_NS, 'title')[0];
+  if (t) {
+    const lis = [...t.getElementsByTagNameNS(RDF_NS, 'li')];
+    const li = lis.find(l => l.getAttributeNS(XML_NS, 'lang') === 'x-default') || lis[0];
+    out.title = (li || t).textContent.trim();
+  }
+  const cr = d.getElementsByTagNameNS(DC_NS, 'creator')[0];
+  if (cr) out.authors = [...cr.getElementsByTagNameNS(RDF_NS, 'li')].map(l => l.textContent.trim()).filter(Boolean);
+  // シリーズは Calibre の書き方（calibre:series）を読む
+  for (const s of d.getElementsByTagNameNS(CAL_NS, 'series')) {
+    const v = s.getElementsByTagNameNS(RDF_NS, 'value')[0];
+    const name = v ? v.textContent.trim() : '';
+    if (!name) continue;
+    const i = s.getElementsByTagNameNS(CALSI_NS, 'series_index')[0];
+    const n = i ? parseFloat(i.textContent) : NaN;
+    out.series = name;
+    out.index = isNaN(n) || n < 0 ? '' : String(n);
+    break;
+  }
+  return out;
+}
+
+const pdfText = v => (typeof v === 'string' ? v.replace(/\u0000/g, '').trim() : '');
+
+async function renderFirstPage(pdf) {
+  try {
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(2, 320 / base.width) });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    await page.render({ canvas, viewport }).promise;
+    const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.85));
+    page.cleanup();
+    return blob ? URL.createObjectURL(blob) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+async function loadPdf(b) {
+  const pdfjs = await loadPdfJs();
+  const task = pdfjs.getDocument({ data: new Uint8Array(await b.file.arrayBuffer()), verbosity: 0 });
+  try {
+    let pdf;
+    try {
+      pdf = await task.promise;
+    } catch (err) {
+      throw new E(err && err.name === 'PasswordException' ? 'pdfPassword' : 'pdfUnreadable');
+    }
+    const { info, metadata } = await pdf.getMetadata();
+    if (info && info.EncryptFilterName) throw new E('pdfLocked');
+    let raw = null;
+    try { raw = metadata ? metadata.getRaw() : null; } catch (err) { raw = null; }
+    b.xmpRaw = typeof raw === 'string' ? raw : null;
+    const x = readXmpMeta(b.xmpRaw);
+    b.version = pdfText(info && info.PDFFormatVersion);
+    b.pages = pdf.numPages;
+    // 表示は Info を優先し、なければ XMP を使う
+    b.orig = {
+      title: pdfText(info && info.Title) || x.title,
+      author: pdfText(info && info.Author) || x.authors.join('、'),
+      series: x.series,
+      index: x.series ? x.index : '',
+    };
+    b.cur = { ...b.orig };
+    b.coverMode = 'replace';
+    b.coverUrl = await renderFirstPage(pdf);
+  } finally {
+    task.destroy().catch(() => {});
+  }
+}
+
+const kindOf = f => (/\.epub$/i.test(f.name) || f.type === 'application/epub+zip' ? 'epub'
+  : /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? 'pdf' : null);
+
+async function loadBook(file) {
+  const kind = kindOf(file);
+  const b = { id: ++seq, kind, file, name: file.name, selected: true, newCover: null, coverUrl: null, error: null };
+  try {
+    if (kind === 'pdf') await loadPdf(b);
+    else await loadEpub(b);
+  } catch (err) {
+    b.error = err instanceof E ? { key: err.key, args: err.args } : { key: kind === 'pdf' ? 'pdfUnreadable' : 'epubUnreadable', args: [] };
+  }
+  return b;
+}
+
+/* ---------- 編集内容を書き込む ---------- */
+
+const validIndex = v => /^\d+(\.\d+)?$/.test(v);
+const splitAuthors = s => s.split(/\s*[&＆、]\s*/).map(x => x.trim()).filter(Boolean);
+const isDirty = b => !b.error && (b.newCover || ['title', 'author', 'series', 'index'].some(k => b.cur[k] !== b.orig[k]));
+
+function applyMeta(doc, b) {
+  const md = section(doc, 'metadata');
+  const c = b.cur, o = b.orig;
+  const dcp = md.lookupPrefix(DC_NS) || 'dc';
+  const mkDc = (name, text) => { const e = doc.createElementNS(DC_NS, dcp + ':' + name); e.textContent = text; return e; };
+  const metas = () => kids(md, 'meta');
+  const dropRefines = (id, prop) => {
+    if (!id) return;
+    metas().filter(m => m.getAttribute('refines') === '#' + id && (!prop || m.getAttribute('property') === prop)).forEach(m => m.remove());
+  };
+
+  if (c.title !== o.title) {
+    const t = kids(md, 'title')[0];
+    if (t) { t.textContent = c.title; dropRefines(t.getAttribute('id'), 'file-as'); }
+    else md.insertBefore(mkDc('title', c.title), md.firstChild);
+    metas().filter(m => m.getAttribute('name') === 'calibre:title_sort').forEach(m => m.remove());
+  }
+
+  if (c.author !== o.author) {
+    const olds = kids(md, 'creator');
+    const mark = doc.createComment('');
+    if (olds.length) md.insertBefore(mark, olds[0]);
+    else {
+      const t = kids(md, 'title')[0];
+      md.insertBefore(mark, t ? t.nextSibling : md.firstChild);
+    }
+    olds.forEach(e => { dropRefines(e.getAttribute('id')); e.remove(); });
+    metas().filter(m => m.getAttribute('name') === 'calibre:author_link_map').forEach(m => m.remove());
+    splitAuthors(c.author).forEach((n, i) => {
+      if (i) md.insertBefore(doc.createTextNode('\n    '), mark);
+      md.insertBefore(mkDc('creator', n), mark);
+    });
+    mark.remove();
+  }
+
+  if (c.series !== o.series || c.index !== o.index) {
+    metas().forEach(m => {
+      const n = m.getAttribute('name');
+      if (n === 'calibre:series' || n === 'calibre:series_index') m.remove();
+    });
+    metas().filter(m => m.getAttribute('property') === 'belongs-to-collection').forEach(m => {
+      const id = m.getAttribute('id');
+      const type = id && metas().find(r => r.getAttribute('refines') === '#' + id && r.getAttribute('property') === 'collection-type');
+      if (type && type.textContent.trim() !== 'series') return;
+      dropRefines(id);
+      m.remove();
+    });
+    if (c.series) {
+      const add = (attrs, text) => {
+        const e = doc.createElementNS(md.namespaceURI || OPF_NS, 'meta');
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (text != null) e.textContent = text;
+        md.appendChild(doc.createTextNode('  '));
+        md.appendChild(e);
+        md.appendChild(doc.createTextNode('\n  '));
+      };
+      const idx = validIndex(c.index) ? c.index : '';
+      add({ name: 'calibre:series', content: c.series });
+      if (idx) add({ name: 'calibre:series_index', content: idx });
+      if (b.v3) {
+        const id = uniqueId(doc, 'series-collection');
+        add({ property: 'belongs-to-collection', id }, c.series);
+        add({ refines: '#' + id, property: 'collection-type' }, 'series');
+        if (idx) add({ refines: '#' + id, property: 'group-position' }, idx);
+      }
+    }
+  }
+}
+
+function uniqueId(doc, base) {
+  const used = new Set([...doc.getElementsByTagName('*')].map(e => e.getAttribute('id')).filter(Boolean));
+  let id = base, n = 2;
+  while (used.has(id)) id = base + '-' + n++;
+  return id;
+}
+
+async function applyCover(zip, doc, b) {
+  const nc = b.newCover;
+  if (!nc) return;
+  const ci = findCover(doc);
+  if (ci) {
+    const t = ci.type === 'image/jpg' ? 'image/jpeg' : ci.type;
+    const key = findKey(zip, resolvePath(b.opfDir, ci.href));
+    if (key && (t === 'image/jpeg' || t === 'image/png')) {
+      // 同じ場所・同じ形式で差し替える。本文側の参照はそのまま使える
+      zip.file(key, nc.type === t ? nc.blob : await convertImage(nc.blob, t));
+      return;
+    }
+  }
+  const ext = nc.type === 'image/png' ? 'png' : 'jpg';
+  let name = 'cover-image.' + ext, n = 2;
+  while (findKey(zip, b.opfDir + name)) name = 'cover-image-' + n++ + '.' + ext;
+  zip.file(b.opfDir + name, nc.blob);
+  if (ci) {
+    ci.el.setAttribute('href', name);
+    ci.el.setAttribute('media-type', nc.type);
+    return;
+  }
+  const md = section(doc, 'metadata');
+  const man = section(doc, 'manifest');
+  if (!man) throw new E('coverNoManifest');
+  const id = uniqueId(doc, 'cover-image');
+  const item = doc.createElementNS(man.namespaceURI || OPF_NS, 'item');
+  item.setAttribute('id', id);
+  item.setAttribute('href', name);
+  item.setAttribute('media-type', nc.type);
+  if (b.v3) item.setAttribute('properties', 'cover-image');
+  man.appendChild(doc.createTextNode('  '));
+  man.appendChild(item);
+  man.appendChild(doc.createTextNode('\n  '));
+  kids(md, 'meta').filter(m => m.getAttribute('name') === 'cover').forEach(m => m.remove());
+  const meta = doc.createElementNS(md.namespaceURI || OPF_NS, 'meta');
+  meta.setAttribute('name', 'cover');
+  meta.setAttribute('content', id);
+  md.appendChild(doc.createTextNode('  '));
+  md.appendChild(meta);
+  md.appendChild(doc.createTextNode('\n  '));
+}
+
+function convertImage(blob, type) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const max = 12e6;
+      const s = Math.min(1, Math.sqrt(max / (img.naturalWidth * img.naturalHeight)));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * s));
+      c.height = Math.max(1, Math.round(img.naturalHeight * s));
+      const g = c.getContext('2d');
+      if (type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+      g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(o => o ? res(o) : rej(new E('imgConvert')), type, 0.92);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new E('imgUnreadable')); };
+    img.src = url;
+  });
+}
+
+function serialize(doc) {
+  let s = new XMLSerializer().serializeToString(doc);
+  if (!/^<\?xml/.test(s)) s = '<?xml version="1.0" encoding="UTF-8"?>\n' + s;
+  return s;
+}
+
+async function buildBlob(b) {
+  if (!isDirty(b)) return b.file;
+  if (b.kind === 'pdf') return buildPdf(b);
+  let zip = await JSZip.loadAsync(b.file);
+  const doc = parseXml(b.opfText);
+  applyMeta(doc, b);
+  await applyCover(zip, doc, b);
+  zip.file(b.opfPath, serialize(doc));
+  const names = Object.keys(zip.files);
+  if (names[0] === 'mimetype') {
+    zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+  } else {
+    // mimetype は必ず先頭・無圧縮。順番が崩れているファイルは組み直す
+    const nz = new JSZip();
+    nz.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+    for (const n of names) {
+      const e = zip.files[n];
+      if (n === 'mimetype' || e.dir) continue;
+      nz.file(n, await e.async('uint8array'), { date: e.date });
+    }
+    zip = nz;
+  }
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+}
+
+/* ---------- PDF に書き込む ---------- */
+
+const XMP_EMPTY = '<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="' + RDF_NS + '"></rdf:RDF></x:xmpmeta><?xpacket end="w"?>';
+
+function readPdfXmp(doc) {
+  try {
+    const { PDFName, PDFRawStream, decodePDFRawStream } = window.PDFLib;
+    const s = doc.catalog.lookup(PDFName.of('Metadata'));
+    if (!(s instanceof PDFRawStream)) return null;
+    const bytes = s.dict.has(PDFName.of('Filter')) ? decodePDFRawStream(s).decode() : s.contents;
+    const enc = bytes[0] === 0xFE && bytes[1] === 0xFF ? 'utf-16be' : bytes[0] === 0xFF && bytes[1] === 0xFE ? 'utf-16le' : 'utf-8';
+    return new TextDecoder(enc).decode(bytes);
+  } catch (err) {
+    return null;
+  }
+}
+
+// XMP は今ある内容を残し、タイトル・作者・シリーズ・日付だけ入れ替える
+function writePdfXmp(doc, b, now) {
+  const { PDFName, PDFRef } = window.PDFLib;
+  const d = parseXmp(readPdfXmp(doc) || b.xmpRaw) || new DOMParser().parseFromString(XMP_EMPTY, 'application/xml');
+  const rdf = d.getElementsByTagNameNS(RDF_NS, 'RDF')[0];
+  const descs = [...d.getElementsByTagNameNS(RDF_NS, 'Description')];
+  const about = descs.length ? descs[0].getAttributeNS(RDF_NS, 'about') || '' : '';
+  for (const [ns, name] of [[DC_NS, 'title'], [DC_NS, 'creator'], [CAL_NS, 'series'], [XMP_NS, 'ModifyDate'], [XMP_NS, 'MetadataDate']]) {
+    [...d.getElementsByTagNameNS(ns, name)].forEach(e => e.remove());
+    descs.forEach(x => x.removeAttributeNS(ns, name));
+  }
+  const el = (ns, qname, text) => {
+    const e = d.createElementNS(ns, qname);
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const c = b.cur;
+  const desc = el(RDF_NS, 'rdf:Description');
+  desc.setAttributeNS(RDF_NS, 'rdf:about', about);
+  desc.setAttributeNS(XMLNS_NS, 'xmlns:dc', DC_NS);
+  desc.setAttributeNS(XMLNS_NS, 'xmlns:xmp', XMP_NS);
+  if (c.title) {
+    const li = el(RDF_NS, 'rdf:li', c.title);
+    li.setAttributeNS(XML_NS, 'xml:lang', 'x-default');
+    desc.appendChild(el(DC_NS, 'dc:title')).appendChild(el(RDF_NS, 'rdf:Alt')).appendChild(li);
+  }
+  const names = splitAuthors(c.author);
+  if (names.length) {
+    const list = desc.appendChild(el(DC_NS, 'dc:creator')).appendChild(el(RDF_NS, 'rdf:Seq'));
+    names.forEach(n => list.appendChild(el(RDF_NS, 'rdf:li', n)));
+  }
+  const stamp = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  desc.appendChild(el(XMP_NS, 'xmp:ModifyDate', stamp));
+  desc.appendChild(el(XMP_NS, 'xmp:MetadataDate', stamp));
+  if (c.series) {
+    // Calibre と同じ書き方
+    desc.setAttributeNS(XMLNS_NS, 'xmlns:calibre', CAL_NS);
+    desc.setAttributeNS(XMLNS_NS, 'xmlns:calibreSI', CALSI_NS);
+    const s = desc.appendChild(el(CAL_NS, 'calibre:series'));
+    s.setAttributeNS(RDF_NS, 'rdf:parseType', 'Resource');
+    s.appendChild(el(RDF_NS, 'rdf:value', c.series));
+    if (validIndex(c.index)) s.appendChild(el(CALSI_NS, 'calibreSI:series_index', (+c.index).toFixed(2)));
+  }
+  rdf.appendChild(desc);
+  const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(d));
+  const stream = doc.context.stream(bytes, { Type: 'Metadata', Subtype: 'XML' });
+  const ref = doc.catalog.get(PDFName.of('Metadata'));
+  if (ref instanceof PDFRef) doc.context.assign(ref, stream);
+  else doc.catalog.set(PDFName.of('Metadata'), doc.context.register(stream));
+}
+
+async function applyPdfCover(doc, b) {
+  const { PDFName } = window.PDFLib;
+  const nc = b.newCover;
+  const data = new Uint8Array(await nc.blob.arrayBuffer());
+  const img = nc.type === 'image/png' ? await doc.embedPng(data) : await doc.embedJpg(data);
+  // 新しい表紙は、もとの1ページ目の枠に収まる大きさにする（画像の縦横比はそのまま）
+  let boxW = 595.28, boxH = 841.89;
+  const count = doc.getPageCount();
+  if (count) {
+    const first = doc.getPage(0);
+    const box = first.getCropBox();
+    const w0 = Math.abs(box.width), h0 = Math.abs(box.height);
+    const rot = ((first.getRotation().angle % 360) + 360) % 360;
+    if (w0 > 0 && h0 > 0) [boxW, boxH] = rot === 90 || rot === 270 ? [h0, w0] : [w0, h0];
+  }
+  const scale = Math.min(boxW / img.width, boxH / img.height);
+  const w = Math.round(img.width * scale * 100) / 100;
+  const h = Math.round(img.height * scale * 100) / 100;
+  let page;
+  if (count && b.coverMode !== 'insert') {
+    // 1ページ目のオブジェクトはそのまま使い、中身だけ入れ替える。しおりやリンクの行き先が残る
+    page = doc.getPage(0);
+    const keep = [PDFName.of('Type'), PDFName.of('Parent')];
+    page.node.keys().forEach(k => { if (!keep.includes(k)) page.node.delete(k); });
+    page.node.set(PDFName.of('MediaBox'), doc.context.obj([0, 0, w, h]));
+    page.node.set(PDFName.of('CropBox'), doc.context.obj([0, 0, w, h]));
+    page.node.set(PDFName.of('Rotate'), doc.context.obj(0));
+    page.node.set(PDFName.of('Resources'), doc.context.obj({ Font: {}, XObject: {}, ExtGState: {} }));
+  } else {
+    page = doc.insertPage(0, [w, h]);
+  }
+  page.drawImage(img, { x: 0, y: 0, width: w, height: h });
+}
+
+// どこからも参照されなくなったオブジェクト（差し替えた古い表紙など）をファイルから外す
+function dropUnreachable(doc) {
+  const { PDFRef, PDFDict, PDFArray, PDFStream } = window.PDFLib;
+  const ctx = doc.context;
+  const seen = new Set();
+  const stack = [ctx.trailerInfo.Root, ctx.trailerInfo.Info];
+  while (stack.length) {
+    let o = stack.pop();
+    if (!o) continue;
+    if (o instanceof PDFRef) {
+      if (seen.has(o)) continue;
+      seen.add(o);
+      o = ctx.lookup(o);
+      if (!o) continue;
+    }
+    if (o instanceof PDFStream) o = o.dict;
+    if (o instanceof PDFDict) o.entries().forEach(([, v]) => stack.push(v));
+    else if (o instanceof PDFArray) for (let i = 0; i < o.size(); i++) stack.push(o.get(i));
+  }
+  if (!seen.has(ctx.trailerInfo.Root)) return;
+  ctx.enumerateIndirectObjects().forEach(([ref]) => { if (!seen.has(ref)) ctx.delete(ref); });
+}
+
+async function buildPdf(b) {
+  const PDFLib = await loadPdfLib();
+  let doc;
+  try {
+    doc = await PDFLib.PDFDocument.load(await b.file.arrayBuffer(), { updateMetadata: false });
+  } catch (err) {
+    throw new E(/encrypt/i.test(err && err.message) ? 'pdfLocked' : 'pdfSaveRead', b.name);
+  }
+  const now = new Date();
+  if (['title', 'author', 'series', 'index'].some(k => b.cur[k] !== b.orig[k])) {
+    doc.setTitle(b.cur.title);
+    doc.setAuthor(b.cur.author);
+    writePdfXmp(doc, b, now);
+  }
+  if (b.newCover) await applyPdfCover(doc, b);
+  doc.setModificationDate(now);
+  dropUnreachable(doc);
+  const bytes = await doc.save({ updateFieldAppearances: false, addDefaultPage: false });
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
+/* ---------- 保存 ---------- */
+
+let downloads = null;
+async function getDownloads() {
+  if (downloads) return downloads;
+  try {
+    if (window.claude && typeof window.claude.use === 'function') downloads = await window.claude.use('downloads');
+  } catch (e) { downloads = null; }
+  return downloads;
+}
+getDownloads();
+
+async function saveBlob(blob, filename) {
+  const d = await getDownloads();
+  if (d) { await d.save({ filename, data: blob }); return; }
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function cleanName(s) {
+  return [...s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().replace(/^\.+/, '')].slice(0, 60).join('');
+}
+function outName(b) {
+  const ext = b.kind === 'pdf' ? '.pdf' : '.epub';
+  if ($('#rename').checked) {
+    const t = cleanName(b.cur.title);
+    if (t) return t + ext;
+  }
+  return (cleanName(b.name.replace(/\.(epub|pdf)$/i, '')) || 'book') + ext;
+}
+function uniqueName(name, used) {
+  const dot = name.lastIndexOf('.');
+  const stem = name.slice(0, dot), ext = name.slice(dot);
+  let out = name, n = 2;
+  while (used.has(out.toLowerCase())) out = `${stem} (${n++})${ext}`;
+  used.add(out.toLowerCase());
+  return out;
+}
+
+async function withBusy(fn) {
+  if (busy) return;
+  busy = true; chrome();
+  try { await fn(); }
+  catch (err) {
+    const code = err && err.code;
+    if (code === 'declined') say(tr('declined'));
+    else if (code === 'rate_limited') say(tr('rateLimited'), true);
+    else if (code === 'too_large') say(tr('tooLarge'), true);
+    else say(errText(err, 'saveFailed'), true);
+    if (!(err instanceof E)) console.error(err);
+  }
+  finally { busy = false; chrome(); }
+}
+
+const saveOne = b => withBusy(async () => {
+  say(tr('making', b.kind === 'pdf' ? 'PDF' : 'EPUB'));
+  const blob = await buildBlob(b);
+  await saveBlob(blob, outName(b));
+  say(tr('saved'));
+});
+
+const saveAll = () => {
+  const ok = books.filter(b => !b.error);
+  if (!ok.length) return;
+  if (ok.length === 1) return saveOne(ok[0]);
+  return withBusy(async () => {
+    const out = new JSZip();
+    const used = new Set();
+    for (let i = 0; i < ok.length; i++) {
+      say(tr('makingN', i + 1, ok.length));
+      out.file(uniqueName(outName(ok[i]), used), await buildBlob(ok[i]), { compression: 'STORE' });
+    }
+    say(tr('zipping'));
+    const blob = await out.generateAsync({ type: 'blob', compression: 'STORE' });
+    await saveBlob(blob, 'books-edited.zip');
+    say(tr('savedZip', ok.length));
+  });
+};
+
+/* ---------- 画面 ---------- */
+
+const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+function cardHtml(b) {
+  const id = b.id;
+  const removeBtn = `<button type="button" class="icon" data-act="remove" aria-label="${esc(tr('remove'))}">${X_ICON}</button>`;
+  if (b.error) {
+    return `<article class="book" id="book-${id}" data-id="${id}">
+      <div class="book-top">
+        <div class="meta"><span class="fname">${esc(b.name)}</span></div>
+        ${removeBtn}
+      </div>
+      <p class="err">${esc(tr(b.error.key, ...b.error.args))}</p>
+    </article>`;
+  }
+  const url = b.newCover ? b.newCover.url : b.coverUrl;
+  const badIndex = b.cur.index !== '' && !validIndex(b.cur.index);
+  const isPdf = b.kind === 'pdf';
+  const label = isPdf ? `PDF${b.version ? ' ' + esc(b.version) : ''} · ${esc(tr('pages', b.pages))}` : `EPUB ${esc(b.version || '?')}`;
+  // PDF の表紙は1ページ目。新しい表紙を選んだときだけ入れ方を選べるようにする
+  const coverOpt = isPdf && b.newCover && b.pages ? `
+        <fieldset class="opt">
+          <legend>${esc(tr('coverPlacement'))}</legend>
+          <label class="check" for="cvr-${id}"><input type="radio" id="cvr-${id}" name="cv-${id}" value="replace" data-cvmode ${b.coverMode !== 'insert' ? 'checked' : ''}><span>${esc(tr('replaceFirst'))}</span></label>
+          <label class="check" for="cvi-${id}"><input type="radio" id="cvi-${id}" name="cv-${id}" value="insert" data-cvmode ${b.coverMode === 'insert' ? 'checked' : ''}><span>${esc(tr('insertFirst'))}</span></label>
+        </fieldset>` : '';
+  return `<article class="book${isDirty(b) ? ' dirty' : ''}" id="book-${id}" data-id="${id}">
+    <div class="book-top">
+      <input type="checkbox" id="sel-${id}" data-sel aria-label="${esc(tr('includeInBatch'))}" ${b.selected ? 'checked' : ''}>
+      <div class="meta">
+        <span class="eyebrow">${label}</span>
+        <span class="fname">${esc(b.name)}</span>
+      </div>
+      <span class="pill">${esc(tr('edited'))}</span>
+      ${removeBtn}
+    </div>
+    <div class="book-body">
+      <div class="cover">
+        <input type="file" id="cov-${id}" class="vh" accept="image/*" data-cover>
+        <label for="cov-${id}" class="cover-btn">
+          ${url ? `<img src="${esc(url)}" alt="${esc(tr('currentCover'))}">` : `<span class="cover-none">${esc(tr('noCover'))}</span>`}
+          <span class="cover-cap">${esc(tr(url ? 'changeCover' : 'addCover'))}</span>
+        </label>
+      </div>
+      <div class="fields">
+        <div class="f"><label for="t-${id}">${esc(tr('title'))}</label><input id="t-${id}" type="text" data-k="title" autocomplete="off" value="${esc(b.cur.title)}"></div>
+        <div class="f"><label for="a-${id}">${esc(tr('author'))}</label><input id="a-${id}" type="text" data-k="author" autocomplete="off" value="${esc(b.cur.author)}"></div>
+        <div class="row">
+          <div class="f grow"><label for="s-${id}">${esc(tr('series'))}</label><input id="s-${id}" type="text" data-k="series" autocomplete="off" value="${esc(b.cur.series)}"></div>
+          <div class="f num"><label for="i-${id}">${esc(tr('volume'))}</label><input id="i-${id}" type="text" inputmode="decimal" data-k="index" autocomplete="off" value="${esc(b.cur.index)}"${badIndex ? ' aria-invalid="true"' : ''}></div>
+        </div>${coverOpt}
+      </div>
+    </div>
+    <div class="acts">
+      <button type="button" class="btn" data-act="reset">${esc(tr('revert'))}</button>
+      <button type="button" class="btn" data-act="save">${esc(tr('saveBook'))}</button>
+    </div>
+  </article>`;
+}
+
+function render() {
+  $('#list').innerHTML = books.map(cardHtml).join('');
+  $('#empty').hidden = books.length > 0;
+  chrome();
+}
+
+function chrome() {
+  const ok = books.filter(b => !b.error);
+  const sel = ok.filter(b => b.selected);
+  const dirty = ok.filter(isDirty);
+  const saveBtn = $('#saveAll');
+  saveBtn.disabled = busy || !ok.length;
+  saveBtn.textContent = ok.length > 1 ? tr('saveAll', ok.length) : tr('save');
+  $('#selCount').textContent = tr('selected', sel.length);
+  $('#selToggle').textContent = tr(ok.length && sel.length === ok.length ? 'clearSelection' : 'selectAll');
+  $('#selToggle').disabled = !ok.length;
+  document.querySelectorAll('[data-bulk]').forEach(x => { x.disabled = !sel.length; });
+  document.querySelectorAll('[data-act="save"]').forEach(x => { x.disabled = busy; });
+  $('#dirtyCount').textContent = dirty.length ? tr('editedCount', dirty.length) : '';
+  $('#pdfSeriesHint').hidden = !ok.some(b => b.kind === 'pdf');
+  for (const b of ok) {
+    const el = document.getElementById('book-' + b.id);
+    if (el) el.classList.toggle('dirty', !!isDirty(b));
+  }
+}
+
+const bookOf = el => {
+  const card = el.closest('.book');
+  return card ? books.find(b => b.id === +card.dataset.id) : null;
+};
+const selected = () => books.filter(b => !b.error && b.selected);
+
+async function addFiles(files) {
+  const all = [...files];
+  const list = all.filter(kindOf);
+  if (!list.length) { say(tr('pickFiles'), true); return; }
+  let n = 0;
+  for (const f of list) {
+    say(tr('loading', ++n, list.length));
+    books.push(await loadBook(f));
+  }
+  books.sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+  render();
+  const skipped = all.length - list.length;
+  say(tr('added', list.length) + (skipped ? tr('skipped', skipped) : ''));
+}
+
+async function setCover(b, file) {
+  if (!file) return;
+  try {
+    let type = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+    let blob = file;
+    if (type !== 'image/jpeg' && type !== 'image/png') { blob = await convertImage(file, 'image/jpeg'); type = 'image/jpeg'; }
+    else await convertImage(file, type).catch(() => { throw new E('imgUnreadable'); });
+    if (b.newCover) URL.revokeObjectURL(b.newCover.url);
+    b.newCover = { blob, type, url: URL.createObjectURL(blob) };
+    render();
+  } catch (err) {
+    say(errText(err, 'coverFailed'), true);
+  }
+}
+
+function freeBook(b) {
+  if (b.coverUrl) URL.revokeObjectURL(b.coverUrl);
+  if (b.newCover) URL.revokeObjectURL(b.newCover.url);
+}
+
+/* ---------- 操作 ---------- */
+
+$('#fileInput').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+$('#saveAll').addEventListener('click', saveAll);
+
+const drop = $('#drop');
+document.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  drop.classList.remove('over');
+  if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+});
+
+const list = $('#list');
+list.addEventListener('input', e => {
+  const k = e.target.dataset.k;
+  if (!k) return;
+  const b = bookOf(e.target);
+  if (!b) return;
+  b.cur[k] = e.target.value.trim();
+  if (k === 'index') {
+    if (b.cur.index !== '' && !validIndex(b.cur.index)) e.target.setAttribute('aria-invalid', 'true');
+    else e.target.removeAttribute('aria-invalid');
+  }
+  chrome();
+});
+list.addEventListener('change', e => {
+  const b = bookOf(e.target);
+  if (!b) return;
+  if (e.target.matches('[data-sel]')) { b.selected = e.target.checked; chrome(); }
+  else if (e.target.matches('[data-cover]')) { setCover(b, e.target.files[0]); }
+  else if (e.target.matches('[data-cvmode]')) { b.coverMode = e.target.value; chrome(); }
+});
+list.addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const b = bookOf(btn);
+  if (!b) return;
+  const act = btn.dataset.act;
+  if (act === 'remove') { freeBook(b); books.splice(books.indexOf(b), 1); render(); }
+  else if (act === 'reset') {
+    if (b.newCover) { URL.revokeObjectURL(b.newCover.url); b.newCover = null; }
+    b.cur = { ...b.orig };
+    b.coverMode = 'replace';
+    render();
+  }
+  else if (act === 'save') saveOne(b);
+});
+
+$('#selToggle').addEventListener('click', () => {
+  const ok = books.filter(b => !b.error);
+  const all = ok.every(b => b.selected);
+  ok.forEach(b => { b.selected = !all; });
+  render();
+});
+$('#applyAuthor').addEventListener('click', () => {
+  const v = $('#bulkAuthor').value.trim();
+  if (!v) { say(tr('needAuthor'), true); return; }
+  const s = selected();
+  s.forEach(b => { b.cur.author = v; });
+  render();
+  say(tr('authorSet', s.length));
+});
+$('#applySeries').addEventListener('click', () => {
+  const v = $('#bulkSeries').value.trim();
+  if (!v) { say(tr('needSeries'), true); return; }
+  const num = $('#bulkNumber').checked;
+  let start = parseFloat($('#bulkStart').value);
+  if (isNaN(start) || start < 0) start = 1;
+  const s = selected();
+  s.forEach((b, i) => {
+    b.cur.series = v;
+    if (num) b.cur.index = String(+(start + i).toFixed(2));
+  });
+  render();
+  say(tr('seriesSet', s.length, v));
+});
+$('#clearSeries').addEventListener('click', () => {
+  const s = selected();
+  s.forEach(b => { b.cur.series = ''; b.cur.index = ''; });
+  render();
+  say(tr('seriesCleared', s.length));
+});
+
+/* ---------- 言語の切り替え ---------- */
+
+function applyLang(next, remember) {
+  lang = I18N[next] ? next : 'ja';
+  if (remember) {
+    try { localStorage.setItem(LANG_KEY, lang); } catch (err) { /* 覚えられなくても切り替えはできる */ }
+  }
+  document.documentElement.lang = lang;
+  document.title = tr('brand');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tr(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = tr(el.dataset.i18nPh); });
+  $('#langLabel').textContent = LANG_NAMES[lang];
+  document.querySelectorAll('[data-lang]').forEach(el => el.setAttribute('aria-current', String(el.dataset.lang === lang)));
+  render();
+}
+
+const langMenu = $('#langMenu');
+langMenu.addEventListener('click', e => {
+  const btn = e.target.closest('[data-lang]');
+  if (!btn) return;
+  langMenu.open = false;
+  if (btn.dataset.lang !== lang) applyLang(btn.dataset.lang, true);
+});
+document.addEventListener('click', e => {
+  if (langMenu.open && !e.target.closest('#langMenu')) langMenu.open = false;
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && langMenu.open) {
+    langMenu.open = false;
+    langMenu.querySelector('summary').focus();
+  }
+});
+
+// JSZip はこのスクリプトの後に読み込む（言語を先に反映して、最初の表示から正しい言語にするため）
+window.addEventListener('load', () => {
+  if (typeof JSZip === 'undefined') say(tr('libMissing'), true);
+});
+applyLang(lang, false);
+})();
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</body>
+</html>
